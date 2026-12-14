@@ -517,6 +517,7 @@ void evse_init()
 
     charging_current = max_charging_current * 10;
     nvs_get_u16(nvs, NVS_DEFAULT_CHARGING_CURRENT, &charging_current);
+    charging_current = MIN(charging_current, max_charging_current * 10);
 
     uint8_t u8;
     if (nvs_get_u8(nvs, NVS_REQUIRE_AUTH, &u8) == ESP_OK) {
@@ -616,9 +617,20 @@ esp_err_t evse_set_max_charging_current(uint8_t value)
         return ESP_ERR_INVALID_ARG;
     }
 
+    xSemaphoreTake(mutex, portMAX_DELAY);
+
     max_charging_current = value;
     nvs_set_u8(nvs, NVS_MAX_CHARGING_CURRENT, value);
     nvs_commit(nvs);
+
+    if (charging_current > max_charging_current * 10) {
+        charging_current = max_charging_current * 10;
+        if (pilot_state == PILOT_STATE_PWM) {
+            pilot_set_amps(MIN(charging_current, cable_max_current * 10));
+        }
+    }
+
+    xSemaphoreGive(mutex);
 
     return ESP_OK;
 }
@@ -654,7 +666,7 @@ uint16_t evse_get_default_charging_current(void)
 {
     uint16_t value = max_charging_current * 10;
     nvs_get_u16(nvs, NVS_DEFAULT_CHARGING_CURRENT, &value);
-    return value;
+    return MIN(value, max_charging_current * 10);
 }
 
 esp_err_t evse_set_default_charging_current(uint16_t value)
